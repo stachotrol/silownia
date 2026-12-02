@@ -46,6 +46,11 @@ svg{width:100%;height:auto;display:block}
 details summary{cursor:pointer;list-style:none}
 .line{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0;font-size:14px}
 .line span:last-child{text-align:right;color:var(--muted)}
+.banner{background:#10233d;color:#9cc7ff;border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:12px}
+.pill{display:inline-block;background:var(--field);border-radius:8px;padding:3px 10px;font-size:14px;margin:6px 6px 0 0}
+.goal{color:var(--ok);font-size:13px;margin-top:6px}
+select{scroll-margin-top:60px}
+.line.change{width:100%;background:none;border-radius:0;padding:8px 0;align-items:center;text-align:left}
 </style>
 </head>
 <body>
@@ -73,29 +78,58 @@ try{db=Object.assign(db,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Nie udało się zapisać. Zrób kopię w zakładce Kopia.')}};
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 
+let range=0, metric='max', sel=null;
 let tab='train', day=({1:'A',2:'W',3:'B',5:'C',6:'S'})[new Date().getDay()]||'A', picked='';
 
 const kindOf=name=>{for(const p of Object.values(PLAN))for(const e of p.ex)if(e[0]===name)return e[3]||'kg';return 'kg'};
 const allNames=()=>[...new Set([...Object.values(PLAN).flatMap(p=>p.ex.map(e=>e[0])),...db.sessions.flatMap(s=>s.exercises.map(e=>e.name))])].sort((a,b)=>a.localeCompare(b,'pl'));
-const lastOf=name=>{for(let i=db.sessions.length-1;i>=0;i--){const e=db.sessions[i].exercises.find(x=>x.name===name);if(e)return{date:db.sessions[i].date,sets:e.sets}}return null};
+const lastOf=name=>{for(const same of[true,false])for(let i=db.sessions.length-1;i>=0;i--){const s=db.sessions[i];if(same&&s.day!==day)continue;const e=s.exercises.find(x=>x.name===name);if(e)return{date:s.date,sets:e.sets}}return null};
 const setText=(s,kind)=>kind==='time'?(s.reps==null?'?':s.reps+' s'):(kind==='bw'&&!s.kg?'':fmt(s.kg)+' kg')+(s.reps==null?'':' × '+s.reps);
+
+const lastSession=d=>db.sessions.slice().reverse().find(s=>s.day===d&&s.date<=today());
+const started=d=>d.started||d.exercises.some(e=>e.sets.some(s=>s.done));
 
 function makeExercise(name,count,target){
   const last=lastOf(name);
   const sets=Array.from({length:count},(_,i)=>{const p=last&&(last.sets[i]||last.sets[last.sets.length-1]);return{kg:p?p.kg:0,reps:p?p.reps:null,done:false}});
   return{name,target,sets};
 }
+function buildDraft(){
+  const plan=PLAN[day].ex, prev=lastSession(day), text=p=>p[1]+' × '+p[2];
+  const done=(prev?prev.exercises:[]).map(e=>{const p=plan.find(x=>x[0]===e.name);return makeExercise(e.name,Math.max(e.sets.length,p?p[1]:0),p?text(p):'')});
+  const missing=plan.filter(p=>!done.some(e=>e.name===p[0])).map(p=>makeExercise(p[0],p[1],text(p)));
+  return{date:today(),exercises:done.concat(missing)};
+}
 function draft(){
-  if(!db.drafts[day])db.drafts[day]={exercises:PLAN[day].ex.map(e=>makeExercise(e[0],e[1],e[1]+' × '+e[2]))};
+  const d=db.drafts[day];
+  if(!d||(d.date!==today()&&!d.exercises.some(e=>e.sets.some(s=>s.done))))db.drafts[day]=buildDraft();
   return db.drafts[day];
+}
+function goal(name){
+  if(db.goals===false||kindOf(name)!=='kg')return '';
+  const p=PLAN[day].ex.find(x=>x[0]===name), m=p&&p[2].match(/(\d+)–(\d+)/), last=lastOf(name);
+  if(!m||!last)return '';
+  const top=Math.max(...last.sets.map(s=>s.kg)), reps=last.sets.filter(s=>s.kg===top&&s.reps!=null).map(s=>s.reps);
+  if(!top||!reps.length)return '';
+  const low=Math.min(...reps);
+  return '<div class="goal">Cel na dziś: '+(low>=+m[2]?fmt(top+2.5)+' kg × '+m[1]:fmt(top)+' kg × '+(low+1))+'</div>';
 }
 
 function viewTrain(){
-  const d=draft();
-  let h='<h1>Trening</h1><div class="chips">'+Object.entries(PLAN).map(([k,p])=>`<button data-day="${k}" class="${k===day?'on':''}">${p.label}</button>`).join('')+'</div><p class="m" style="margin-bottom:10px">'+PLAN[day].title+'</p>';
+  const d=draft(), prev=lastSession(day);
+  const date=new Date().toLocaleDateString('pl-PL',{weekday:'long',day:'numeric',month:'long'});
+  let h=`<p class="m">${date}</p><h1>Trening ${day==='A'||day==='B'||day==='C'?day:'w domu'}</h1><div class="chips">`+Object.entries(PLAN).map(([k,p])=>`<button data-day="${k}" class="${k===day?'on':''}">${p.label}</button>`).join('')+'</div>';
+  h+=`<div class="banner">${prev?`Ostatni taki trening: ${nice(prev.date)}<br>ćwiczeń: ${prev.exercises.length}, serii: ${prev.exercises.reduce((n,e)=>n+e.sets.length,0)}`:'Pierwszy taki trening, brak poprzednich wyników.'}</div>`;
+  if(!started(d)){
+    d.exercises.forEach(ex=>{
+      const kind=kindOf(ex.name), last=lastOf(ex.name);
+      h+=`<section class="card"><h2>${esc(ex.name)}</h2>${last?(prev&&last.date===prev.date?'':`<div class="m">${nice(last.date)}</div>`)+last.sets.map(s=>`<span class="pill">${setText(s,kind)}</span>`).join(''):'<div class="m">Jeszcze bez wyników</div>'}${goal(ex.name)}</section>`;
+    });
+    return h+'<button class="primary" data-act="start">Zacznij trening</button>';
+  }
   d.exercises.forEach((ex,i)=>{
     const kind=kindOf(ex.name), last=lastOf(ex.name);
-    h+=`<section class="card"><h2>${esc(ex.name)}</h2><div class="m">${ex.target?'Cel: '+esc(ex.target):'Dodatkowe'}</div><div class="m">${last?'Ostatnio ('+nice(last.date)+'): '+last.sets.map(s=>setText(s,kind)).join(', '):'Brak historii'}</div>`;
+    h+=`<section class="card"><h2>${esc(ex.name)}</h2><div class="m">${ex.target?'Cel: '+esc(ex.target):'Dodatkowe'}</div><div class="m">${last?'Ostatnio ('+nice(last.date)+'): '+last.sets.map(s=>setText(s,kind)).join(', '):'Brak historii'}</div>${goal(ex.name)}`;
     h+=`<div class="row m"><span></span><span style="text-align:center">${kind==='time'?'':kind==='bw'?'+kg':'kg'}</span><span style="text-align:center">${kind==='time'?'sekundy':'powt.'}</span><span></span></div>`;
     ex.sets.forEach((s,j)=>{
       const field=(f,v)=>`<div class="step"><button data-step="-1" data-f="${f}" aria-label="Mniej">−</button><input inputmode="decimal" data-f="${f}" value="${fmt(v)}" placeholder="–"><button data-step="1" data-f="${f}" aria-label="Więcej">+</button></div>`;
@@ -107,27 +141,91 @@ function viewTrain(){
   return h;
 }
 
+function since(){
+  if(!range)return '';
+  const d=new Date(today()+'T12:00');d.setMonth(d.getMonth()-range);
+  return d.toISOString().slice(0,10);
+}
+const inRange=()=>{const from=since();return db.sessions.filter(s=>s.date>=from)};
+const rangeChips=()=>'<div class="chips">'+[[1,'1 miesiąc'],[3,'3 miesiące'],[0,'Całość']].map(([m,l])=>`<button data-range="${m}" class="${m===range?'on':''}">${l}</button>`).join('')+'</div>';
+
 function viewHistory(){
-  if(!db.sessions.length)return '<h1>Historia</h1><p class="m">Zaimportuj wyniki w zakładce Kopia albo zapisz pierwszy trening.</p>';
-  return '<h1>Historia</h1>'+db.sessions.slice().reverse().map(s=>`<details class="card"><summary><h2>${nice(s.date)}</h2><div class="m">${PLAN[s.day]?PLAN[s.day].label:''} · ćwiczeń: ${s.exercises.length}</div></summary>${s.exercises.map(e=>`<div class="line"><span>${esc(e.name)}</span><span>${e.sets.map(x=>setText(x,kindOf(e.name))).join('<br>')}</span></div>`).join('')}<button data-act="delete" data-id="${esc(s.id)}" style="margin-top:8px">Usuń trening</button></details>`).join('');
+  const list=inRange().reverse();
+  return '<h1>Historia</h1>'+rangeChips()+(list.length?`<p class="m" style="margin-bottom:10px">Treningów w tym okresie: ${list.length}</p>`:'<p class="m">Brak treningów w tym okresie.</p>')+list.map(s=>`<details class="card"><summary><h2>${nice(s.date)}</h2><div class="m">${PLAN[s.day]?PLAN[s.day].label:''} · ćwiczeń: ${s.exercises.length}</div></summary>${s.exercises.map(e=>`<div class="line"><span>${esc(e.name)}</span><span>${e.sets.map(x=>setText(x,kindOf(e.name))).join('<br>')}</span></div>`).join('')}<button data-act="delete" data-id="${esc(s.id)}" style="margin-top:8px">Usuń trening</button></details>`).join('');
+}
+
+const exerciseNames=list=>[...new Set(list.flatMap(s=>s.exercises.map(e=>e.name)))].sort((a,b)=>a.localeCompare(b,'pl'));
+function unitOf(name){
+  const kind=kindOf(name);
+  if(kind==='time')return 's';
+  return kind==='bw'&&!db.sessions.some(s=>s.exercises.some(e=>e.name===name&&e.sets.some(x=>x.kg)))?'powt.':'kg';
+}
+function points(name,how){
+  const unit=unitOf(name);
+  let best=null;
+  return db.sessions.flatMap(s=>{
+    const sets=s.exercises.filter(e=>e.name===name).flatMap(e=>e.sets);
+    const vals=unit!=='kg'?sets.filter(x=>x.reps!=null).map(x=>x.reps)
+      :how==='rm'?sets.filter(x=>x.reps).map(x=>Math.round((x.reps===1?x.kg:x.kg*(1+x.reps/30))*2)/2)
+      :sets.map(x=>x.kg);
+    if(!vals.length)return[];
+    const v=Math.max(...vals), pr=best!==null&&v>best;
+    best=best===null?v:Math.max(best,v);
+    return[{date:s.date,v,pr,sets}];
+  });
+}
+
+function chart(pts,chosen){
+  const vals=pts.map(p=>p.v), lo=Math.min(...vals), hi=Math.max(...vals);
+  const step=[1,2,2.5,5,10,20,25,50,100].find(s=>(hi-lo)/s<=4)||200;
+  let y0=Math.floor(lo/step)*step;if(y0===lo&&y0>0)y0-=step;
+  let y1=Math.ceil(hi/step)*step;if(y1<=y0)y1=y0+step;
+  const t=pts.map(p=>Date.parse(p.date)), span=t[t.length-1]-t[0];
+  const X=i=>span?40+(t[i]-t[0])/span*268:174, Y=v=>156-(v-y0)/(y1-y0)*136;
+  let s='';
+  for(let v=y0;v<=y1+.001;v+=step)s+=`<line x1="32" x2="316" y1="${Y(v)}" y2="${Y(v)}" stroke="#2c2c31"/><text x="0" y="${Y(v)+4}" font-size="11" fill="#9a9aa3">${fmt(v)}</text>`;
+  const line=pts.map((p,i)=>X(i)+','+Y(p.v)).join(' ');
+  s+=`<polygon points="${X(0)},156 ${line} ${X(pts.length-1)},156" fill="#4c9dff" fill-opacity=".16"/><polyline points="${line}" fill="none" stroke="#4c9dff" stroke-width="2.5" stroke-linejoin="round"/>`;
+  pts.forEach((p,i)=>{
+    s+=`<circle cx="${X(i)}" cy="${Y(p.v)}" r="${i===chosen?6.5:4}" fill="${p.pr?'#34c76f':'#4c9dff'}" ${i===chosen?'stroke="#fff" stroke-width="2"':''}/>`;
+    if(pts.length<=9||i===chosen||i===0||i===pts.length-1)s+=`<text x="${X(i)}" y="${Y(p.v)-10}" font-size="11" text-anchor="middle" fill="#f2f2f4">${fmt(p.v)}</text>`;
+  });
+  pts.forEach((p,i)=>s+=`<circle data-sel="${i}" cx="${X(i)}" cy="${Y(p.v)}" r="13" fill="transparent"/>`);
+  const day=d=>new Date(d+'T12:00').toLocaleDateString('pl-PL',{day:'numeric',month:'short'});
+  s+=`<text x="40" y="174" font-size="11" fill="#9a9aa3">${day(pts[0].date)}</text>`;
+  if(pts.length>1)s+=`<text x="312" y="174" font-size="11" text-anchor="end" fill="#9a9aa3">${day(pts[pts.length-1].date)}</text>`;
+  return `<svg viewBox="0 0 320 178">${s}</svg>`;
 }
 
 function viewProgress(){
-  const names=[...new Set(db.sessions.flatMap(s=>s.exercises.map(e=>e.name)))].sort((a,b)=>a.localeCompare(b,'pl'));
+  const names=exerciseNames(db.sessions);
   if(!names.length)return '<h1>Postępy</h1><p class="m">Tu pojawią się wykresy, gdy będą zapisane treningi.</p>';
   if(!names.includes(picked))picked=names.includes('Wyciskanie na ławce poziomej')?'Wyciskanie na ławce poziomej':names[0];
-  const kind=kindOf(picked);
-  const pts=db.sessions.flatMap(s=>{const e=s.exercises.find(x=>x.name===picked);if(!e)return[];const useReps=kind==='time'||(kind==='bw'&&e.sets.every(x=>!x.kg));return[{date:s.date,v:Math.max(...e.sets.map(x=>useReps?x.reps||0:x.kg)),unit:kind==='time'?'s':useReps?'powt.':'kg'}]});
-  const unit=pts[pts.length-1].unit, line=pts.filter(p=>p.unit===unit), vals=line.map(p=>p.v);
-  const max=Math.max(...vals), min=Math.min(...vals), span=max-min||1, diff=Math.round((vals[vals.length-1]-vals[0])*100)/100;
-  const xy=line.map((p,i)=>[line.length>1?14+i*(292/(line.length-1)):160,130-(p.v-min)/span*110]);
-  return `<h1>Postępy</h1><select id="pick">${names.map(n=>`<option ${n===picked?'selected':''}>${esc(n)}</option>`).join('')}</select>
-  <div class="stats"><div class="card"><span class="m">Rekord</span><b>${fmt(max)}</b><span class="m">${unit}</span></div><div class="card"><span class="m">Ostatnio</span><b>${fmt(vals[vals.length-1])}</b><span class="m">${unit}</span></div><div class="card"><span class="m">Od początku</span><b style="color:${diff>0?'var(--ok)':'inherit'}">${diff>0?'+':''}${fmt(diff)}</b><span class="m">${unit}</span></div></div>
-  <div class="card"><div class="m">Najlepsza seria na treningu (${unit})</div><svg viewBox="0 0 320 145"><polyline fill="none" stroke="#4c9dff" stroke-width="2.5" points="${xy.map(p=>p.join(',')).join(' ')}"/>${xy.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="#4c9dff"/>`).join('')}</svg><div class="m" style="display:flex;justify-content:space-between"><span>${nice(line[0].date)}</span><span>${nice(line[line.length-1].date)}</span></div></div>`;
+  const from=since(), list=inRange();
+  const sets=list.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets.length,0),0);
+  const records=names.reduce((n,x)=>n+points(x,'max').filter(p=>p.pr&&p.date>=from).length,0);
+  const stat=(l,v,u)=>`<div class="card"><span class="m">${l}</span><b>${v}</b><span class="m">${u||''}</span></div>`;
+  let h='<h1>Postępy</h1>'+rangeChips()+'<div class="stats">'+stat('Treningi',list.length)+stat('Serie',sets)+stat('Rekordy',records,'pobite')+'</div>';
+  h+=`<select id="pick">${names.map(n=>`<option ${n===picked?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
+  const unit=unitOf(picked), how=unit==='kg'?metric:'max';
+  if(unit==='kg')h+='<div class="chips">'+[['max','Największy ciężar'],['rm','Szacowany maks']].map(([k,l])=>`<button data-metric="${k}" class="${k===how?'on':''}">${l}</button>`).join('')+'</div>';
+  const all=points(picked,how), pts=all.filter(p=>p.date>=from);
+  if(!pts.length)h+='<p class="m card">Brak wyników tego ćwiczenia w wybranym okresie.</p>';
+  else{
+    const chosen=sel!=null&&sel<pts.length?sel:pts.length-1, p=pts[chosen];
+    const diff=Math.round((pts[pts.length-1].v-pts[0].v)*100)/100, record=Math.max(...all.map(x=>x.v));
+    h+=`<div class="card"><b style="font-size:26px">${fmt(pts[pts.length-1].v)} ${unit}</b> <span style="color:${diff>0?'var(--ok)':'var(--muted)'}">${diff>0?'+':''}${fmt(diff)} ${unit} w tym okresie</span>${chart(pts,chosen)}<div class="banner" style="margin:8px 0 0"><b>${nice(p.date)}</b><br>${p.sets.map(x=>setText(x,kindOf(picked))).join(', ')}</div></div>`;
+    const next=(Math.floor(record/5)+1)*5;
+    h+='<div class="stats">'+stat('Rekord',fmt(record),unit)+stat('Z ćwiczeniem',pts.length,'treningów')+(unit==='kg'?stat('Do '+next+' kg',fmt(Math.round((next-record)*100)/100),'kg'):stat('Zmiana',(diff>0?'+':'')+fmt(diff),unit))+'</div>';
+  }
+  const changes=names.flatMap(n=>{const q=points(n,'max').filter(x=>x.date>=from);return q.length>1?[{n,a:q[0].v,b:q[q.length-1].v,u:unitOf(n)}]:[]}).sort((x,y)=>(y.b-y.a)-(x.b-x.a));
+  if(changes.length)h+='<div class="card"><h2>Zmiany w tym okresie</h2><div class="m">Pierwszy i ostatni trening, dotknij po wykres.</div>'+changes.map(c=>`<button class="line change" data-pick="${esc(c.n)}"><span>${esc(c.n)}</span><span style="color:${c.b>c.a?'var(--ok)':c.b<c.a?'#ff9f5a':'var(--muted)'}">${fmt(c.a)} → ${fmt(c.b)} ${c.u}</span></button>`).join('')+'</div>';
+  return h;
 }
 
 function viewData(){
   return `<h1>Kopia</h1><div class="card"><p>Wyniki są zapisane tylko w tym telefonie.</p><p class="m">Treningów: ${db.sessions.length} · ostatnia kopia: ${db.backup?nice(db.backup):'nigdy'}</p></div>
+  <button class="wide" data-act="goals">Cel na dziś: ${db.goals===false?'wyłączony':'włączony'}</button>
   <button class="primary wide" data-act="export">Zapisz kopię do pliku</button><button class="wide" data-act="import">Wczytaj plik z wynikami</button><input type="file" id="file" accept=".json,application/json" hidden>
   <p class="m">Rób kopię co jakiś czas i trzymaj ją w Plikach. Usunięcie ikony aplikacji kasuje dane.</p>`;
 }
@@ -175,9 +273,13 @@ async function importFile(f){
 }
 
 document.addEventListener('click',ev=>{
+  const point=ev.target.closest('[data-sel]');if(point){sel=+point.dataset.sel;render();return}
   const b=ev.target.closest('button');if(!b)return;
   if(b.dataset.tab){tab=b.dataset.tab;render();scrollTo(0,0);return}
   if(b.dataset.day){day=b.dataset.day;render();return}
+  if(b.dataset.range){range=+b.dataset.range;sel=null;render();return}
+  if(b.dataset.metric){metric=b.dataset.metric;sel=null;render();return}
+  if(b.dataset.pick){picked=b.dataset.pick;sel=null;render();$('#pick').scrollIntoView();return}
   const row=b.closest('.row'), act=b.dataset.act;
   if(b.dataset.step){
     const s=draft().exercises[row.dataset.i].sets[row.dataset.j], f=b.dataset.f;
@@ -193,6 +295,8 @@ document.addEventListener('click',ev=>{
     if(name){const known=allNames().find(n=>n.toLowerCase()===name.toLowerCase())||name;draft().exercises.push(makeExercise(known,3,''));save();render()}
   }
   else if(act==='finish')finish();
+  else if(act==='start'){draft().started=true;save();render();scrollTo(0,0)}
+  else if(act==='goals'){db.goals=db.goals===false;save();render()}
   else if(act==='delete'){if(confirm('Usunąć ten trening?')){db.sessions=db.sessions.filter(s=>s.id!==b.dataset.id);save();render()}}
   else if(act==='export')exportData();
   else if(act==='import')$('#file').click();
@@ -206,7 +310,7 @@ document.addEventListener('input',ev=>{
 });
 document.addEventListener('focusin',ev=>{if(ev.target.tagName==='INPUT'&&ev.target.dataset.f)ev.target.select()});
 document.addEventListener('change',ev=>{
-  if(ev.target.id==='pick'){picked=ev.target.value;render()}
+  if(ev.target.id==='pick'){picked=ev.target.value;sel=null;render()}
   if(ev.target.id==='file'&&ev.target.files[0])importFile(ev.target.files[0]);
 });
 render();
