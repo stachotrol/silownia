@@ -47,8 +47,8 @@ details summary{cursor:pointer;list-style:none}
 .line{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0;font-size:14px}
 .line span:last-child{text-align:right;color:var(--muted)}
 .banner{background:#10233d;color:#9cc7ff;border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:12px}
-.pill{display:inline-block;background:var(--field);border-radius:8px;padding:3px 10px;font-size:14px;margin:6px 6px 0 0}
-.goal{color:var(--ok);font-size:13px;margin-top:6px}
+.pill{display:inline-block;background:var(--field);border-radius:8px;padding:5px 11px;font-size:17px;font-weight:700;margin:6px 6px 0 0}
+.goal{color:var(--ok);font-size:15px;font-weight:600;margin-top:8px}
 select{scroll-margin-top:60px}
 .line.change{width:100%;background:none;border-radius:0;padding:8px 0;align-items:center;text-align:left}
 html{min-height:calc(100% + env(safe-area-inset-top))}
@@ -80,7 +80,7 @@ try{db=Object.assign(db,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Nie udało się zapisać. Zrób kopię w zakładce Kopia.')}};
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 
-const VERSION=4;
+const VERSION=5;
 let range=0, metric='max', sel=null, shown=null;
 let tab='train', day=({1:'A',2:'W',3:'B',5:'C',6:'S'})[new Date().getDay()]||'A', picked='';
 
@@ -92,20 +92,19 @@ const setText=(s,kind)=>kind==='time'?(s.reps==null?'?':s.reps+' s'):(kind==='bw
 const lastSession=d=>db.sessions.slice().reverse().find(s=>s.day===d&&s.date<=today());
 const started=d=>d.started||d.exercises.some(e=>e.sets.some(s=>s.done));
 
+const newSet=name=>({kg:null,reps:kindOf(name)==='time'?null:12,done:false});
 function makeExercise(name,count,target){
-  const last=lastOf(name);
-  const sets=Array.from({length:count},(_,i)=>{const p=last&&(last.sets[i]||last.sets[last.sets.length-1]);return{kg:p?p.kg:0,reps:p?p.reps:null,done:false}});
-  return{name,target,sets};
+  return{name,target,sets:Array.from({length:count},()=>newSet(name))};
 }
 function buildDraft(){
   const plan=PLAN[day].ex, prev=lastSession(day), text=p=>p[1]+' × '+p[2];
   const done=(prev?prev.exercises:[]).map(e=>{const p=plan.find(x=>x[0]===e.name);return makeExercise(e.name,Math.max(e.sets.length,p?p[1]:0),p?text(p):'')});
   const missing=plan.filter(p=>!done.some(e=>e.name===p[0])).map(p=>makeExercise(p[0],p[1],text(p)));
-  return{date:today(),exercises:done.concat(missing)};
+  return{v:2,date:today(),exercises:done.concat(missing)};
 }
 function draft(){
   const d=db.drafts[day];
-  if(!d||(d.date!==today()&&!d.exercises.some(e=>e.sets.some(s=>s.done))))db.drafts[day]=buildDraft();
+  if(!d||((d.v!==2||d.date!==today())&&!d.exercises.some(e=>e.sets.some(s=>s.done))))db.drafts[day]=buildDraft();
   return db.drafts[day];
 }
 function goal(name){
@@ -132,7 +131,7 @@ function viewTrain(){
   }
   d.exercises.forEach((ex,i)=>{
     const kind=kindOf(ex.name), last=lastOf(ex.name);
-    h+=`<section class="card"><h2>${esc(ex.name)}</h2><div class="m">${ex.target?'Cel: '+esc(ex.target):'Dodatkowe'}</div><div class="m">${last?'Ostatnio ('+nice(last.date)+'): '+last.sets.map(s=>setText(s,kind)).join(', '):'Brak historii'}</div>${goal(ex.name)}`;
+    h+=`<section class="card"><h2>${esc(ex.name)}</h2><div class="m">${ex.target?'Cel: '+esc(ex.target):'Dodatkowe'}</div>${last?`<div class="m" style="margin-top:8px">Ostatnio, ${nice(last.date)}</div>`+last.sets.map(s=>`<span class="pill">${setText(s,kind)}</span>`).join(''):'<div class="m">Brak historii</div>'}${goal(ex.name)}`;
     h+=`<div class="row m"><span></span><span style="text-align:center">${kind==='time'?'':kind==='bw'?'+kg':'kg'}</span><span style="text-align:center">${kind==='time'?'sekundy':'powt.'}</span><span></span></div>`;
     ex.sets.forEach((s,j)=>{
       const field=(f,v)=>`<div class="step"><button data-step="-1" data-f="${f}" aria-label="Mniej">−</button><input inputmode="decimal" data-f="${f}" value="${fmt(v)}" placeholder="–"><button data-step="1" data-f="${f}" aria-label="Więcej">+</button></div>`;
@@ -303,11 +302,12 @@ document.addEventListener('click',ev=>{
   if(b.dataset.step){
     const s=draft().exercises[row.dataset.i].sets[row.dataset.j], f=b.dataset.f;
     const inc=f==='kg'?2.5:kindOf(draft().exercises[row.dataset.i].name)==='time'?5:1;
-    s[f]=Math.max(0,Math.round(((s[f]||0)+inc*b.dataset.step)*100)/100);
+    const last=f==='kg'&&s.kg==null&&lastOf(draft().exercises[row.dataset.i].name);
+    s[f]=last?(last.sets[row.dataset.j]||last.sets[last.sets.length-1]).kg:Math.max(0,Math.round(((s[f]||0)+inc*b.dataset.step)*100)/100);
     b.parentElement.querySelector('input').value=fmt(s[f]);save();return;
   }
-  if(act==='check'){const s=draft().exercises[row.dataset.i].sets[row.dataset.j];s.done=!s.done;row.classList.toggle('done',s.done);save();if(s.done)rest(180)}
-  else if(act==='add'){const a=draft().exercises[b.dataset.i].sets, l=a[a.length-1]||{kg:0,reps:null};a.push({kg:l.kg,reps:l.reps,done:false});save();render()}
+  if(act==='check'){const ex=draft().exercises[row.dataset.i], s=ex.sets[row.dataset.j];if(!s.done&&s.kg==null&&kindOf(ex.name)==='kg'){alert('Najpierw wpisz ciężar.');return}s.done=!s.done;row.classList.toggle('done',s.done);save();if(s.done)rest(180)}
+  else if(act==='add'){const ex=draft().exercises[b.dataset.i];ex.sets.push(newSet(ex.name));save();render()}
   else if(act==='remove'){const d=draft(), a=d.exercises[b.dataset.i].sets;a.pop();if(!a.length)d.exercises.splice(b.dataset.i,1);save();render()}
   else if(act==='newex'){
     const name=(prompt('Nazwa ćwiczenia, np. RDL.\nZapisane już: '+allNames().join(', '))||'').trim();
