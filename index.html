@@ -80,7 +80,7 @@ try{db=Object.assign(db,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Nie udało się zapisać. Zrób kopię w zakładce Kopia.')}};
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 
-const VERSION=3;
+const VERSION=4;
 let range=0, metric='max', sel=null, shown=null;
 let tab='train', day=({1:'A',2:'W',3:'B',5:'C',6:'S'})[new Date().getDay()]||'A', picked='';
 
@@ -306,7 +306,7 @@ document.addEventListener('click',ev=>{
     s[f]=Math.max(0,Math.round(((s[f]||0)+inc*b.dataset.step)*100)/100);
     b.parentElement.querySelector('input').value=fmt(s[f]);save();return;
   }
-  if(act==='check'){const s=draft().exercises[row.dataset.i].sets[row.dataset.j];s.done=!s.done;row.classList.toggle('done',s.done);save();if(s.done)rest(120)}
+  if(act==='check'){const s=draft().exercises[row.dataset.i].sets[row.dataset.j];s.done=!s.done;row.classList.toggle('done',s.done);save();if(s.done)rest(180)}
   else if(act==='add'){const a=draft().exercises[b.dataset.i].sets, l=a[a.length-1]||{kg:0,reps:null};a.push({kg:l.kg,reps:l.reps,done:false});save();render()}
   else if(act==='remove'){const d=draft(), a=d.exercises[b.dataset.i].sets;a.pop();if(!a.length)d.exercises.splice(b.dataset.i,1);save();render()}
   else if(act==='newex'){
