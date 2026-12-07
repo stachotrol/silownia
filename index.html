@@ -80,7 +80,7 @@ try{db=Object.assign(db,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Nie udało się zapisać. Zrób kopię w zakładce Kopia.')}};
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 
-const VERSION=5;
+const VERSION=6;
 let range=0, metric='max', sel=null, shown=null;
 let tab='train', day=({1:'A',2:'W',3:'B',5:'C',6:'S'})[new Date().getDay()]||'A', picked='';
 
@@ -98,13 +98,14 @@ function makeExercise(name,count,target){
 }
 function buildDraft(){
   const plan=PLAN[day].ex, prev=lastSession(day), text=p=>p[1]+' × '+p[2];
-  const done=(prev?prev.exercises:[]).map(e=>{const p=plan.find(x=>x[0]===e.name);return makeExercise(e.name,Math.max(e.sets.length,p?p[1]:0),p?text(p):'')});
-  const missing=plan.filter(p=>!done.some(e=>e.name===p[0])).map(p=>makeExercise(p[0],p[1],text(p)));
-  return{v:2,date:today(),exercises:done.concat(missing)};
+  const prevEx=prev?prev.exercises:[];
+  const main=plan.map(p=>{const e=prevEx.find(x=>x.name===p[0]);return makeExercise(p[0],Math.max(e?e.sets.length:0,p[1]),text(p))});
+  const extra=prevEx.filter(e=>!plan.some(p=>p[0]===e.name)).map(e=>makeExercise(e.name,e.sets.length,''));
+  return{v:3,date:today(),exercises:main.concat(extra)};
 }
 function draft(){
   const d=db.drafts[day];
-  if(!d||((d.v!==2||d.date!==today())&&!d.exercises.some(e=>e.sets.some(s=>s.done))))db.drafts[day]=buildDraft();
+  if(!d||((d.v!==3||d.date!==today())&&!d.exercises.some(e=>e.sets.some(s=>s.done))))db.drafts[day]=buildDraft();
   return db.drafts[day];
 }
 function goal(name){
